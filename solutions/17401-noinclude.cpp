@@ -1,3 +1,5 @@
+#define FASTISTREAM_BUFFER_SIZE 1 << 18
+
 #include <ranges>
 #include <unistd.h>
 #include <vector>
@@ -71,12 +73,9 @@ namespace Fast {
 		}
 
 		template <typename... Ts>
-		std::tuple<Ts...> get() {
-			std::tuple<Ts...> result;
-
-			std::apply([this](auto&... x) {(((*this) >> x), ...);}, result);
-
-			return result;
+		inline istream& operator>>(std::tuple<Ts...>& tuple){
+			std::apply([this](auto&... x) {(((*this) >> x), ...);}, tuple);
+			return *this;
 		}
 
 		template <typename T>
@@ -102,12 +101,8 @@ namespace Fast {
 
 	istream cin;
 }
-
-#include <functional>
-#include <iostream>
-#include <numeric>
+#include <ranges>
 #include <vector>
-
 
 #include <cmath>
 
@@ -232,213 +227,99 @@ OS& operator<<(OS& os, Vec2<T, T2>& vec2) {
 typedef Vec2<int32_t, int64_t> Int2;
 typedef Vec2<double, double> Double2;
 
-#include <cmath>
-#include <iterator>
-
-template <typename V2>
-class Bounds2 {
-
-public:
-	Bounds2(V2 start, V2 end): left(start), right(end) {}
-	Bounds2(V2 end): left(V2::zero()), right(end) {}
-	Bounds2(): left(V2::zero()), right(V2::zero()) {}
-
-	struct iterator {
-		using value_type = V2;
-		using difference_type = std::ptrdiff_t;
-		using pointer = const V2*;
-		using reference = const V2&;
-		using iterator_category = std::forward_iterator_tag;
-
-		iterator(V2 pos, const Bounds2& bounds): pos(pos), bounds(bounds) {}
-		V2 operator*() {
-			return pos;
-		}
-
-		bool operator==(const iterator& other) {
-			return pos == other.pos;
-		}
-
-		bool operator!=(const iterator& other) {
-			return pos != other.pos;
-		}
-
-		iterator& operator++() {
-			pos.x ++;
-			if (pos.x == bounds.right.x) {
-				pos.x = bounds.left.x;
-				pos.y ++;
-			}
-			return *this;
-		}
-		
-	private:
-		V2 pos;
-		const Bounds2& bounds;
-	};
-
-	iterator begin() const {
-		return iterator(left, *this);
-	}
-
-	iterator end() const {
-		return iterator({left.x, right.y}, *this); // so ugly
-	}
-
-	bool contains(V2 pos) const {
-		return left.x <= pos.x && pos.x < right.x
-			&& left.y <= pos.y && pos.y < right.y;
-	}
-
-	Bounds2 pad(V2 start, V2 end) {
-		return Bounds2(left + start, right - end);
-	}
-
-	V2::type& x1() {
-		return left.x;
-	}
-	V2::type& x2() {
-		return right.x;
-	}
-	V2::type& y1() {
-		return left.y;
-	}
-	V2::type& y2() {
-		return right.y;
-	}
-
-	template <typename T>
-	friend std::istream& operator>>(std::istream& is, Bounds2<T>& bounds2) {
-		is >> bounds2.left >> bounds2.right;
-		return is;
-	}
-
-private:
-	V2 left, right;
-};
-
-
-typedef Bounds2<Int2> Range2;
-
 template <typename T>
 class Matrix {
 public:
-	using value_type = T;
+	Matrix(int i, int j, T const& default_value = {}):
+		Matrix({i, j}, default_value) {}
 
-	Matrix(int columns, int rows, T defaultValue = T()):
-		_values(columns * rows, defaultValue), _size(columns, rows) {}
+	Matrix(Int2 size, T const& default_value = {}):
+		_size(size), _values(size.x * size.y, default_value) {}
 
-	Matrix(): _values(), _size(Int2::zero()) {}
+	template <std::ranges::sized_range R>
+	Matrix(int i, int j, R const& range):
+		Matrix({i, j}, range) {}
 
-	static Matrix identity(int n) {
-		Matrix result(n, n, 0);
-		for (int i = 0; i < n; i++)
-			result(i, i) = 1;
+	template <std::ranges::sized_range R>
+	Matrix(Int2 size, R const& range):
+		_size(size), _values(range.begin(), range.end()) {}
+private:
+	Int2 _size;
+	std::vector<T> _values;
 
-		return result;
-	}
-
-	Matrix identity() const {
-		return identity(this->_size.x);
-	}
-
-	T& operator()(int column, int row) {
-		return this->_values[row * _size.x + column];
-	}
-
-	const T& operator()(int column, int row) const {
-		return this->_values[row * _size.x + column];
-	}
-
-	T& operator[](Int2 index) {
-		return this->_values[index.y * _size.x + index.x];
-	}
-
-	bool operator==(const Matrix<T>& other) const {
-		return _size == other._size && _values == other._values;
-	}
-	
-	bool operator<(const Matrix<T>& other) const {
-		if (_size != other._size) return _size < other._size;
-
-		return _values < other._values;
-	}
-
-	Matrix operator+(Matrix const& other) const {
-		Matrix result(_size.x, _size.y);
-		for (int i = 0; i < _values.size(); i++)
-			result._values[i] = _values[i] + other._values[i];
-
-		return result;
-	}
-
-	Matrix& operator+=(Matrix const& other) {
-		for (int i = 0; i < _values.size(); i++)
-			_values[i] += other._values[i];
-
-		return *this;
-	}
-
-	Matrix& operator+=(T const& other) {
-		for (auto& element: _values)
-			element += other;
-
-		return *this;
-	}
-
-	Matrix operator*(const Matrix& other) const {
-		Matrix result(other._size.x, _size.y);
-
-		for (Int2 index: result.bounds()) {
-			T sum = 0;
-			for (int depth = 0; depth < _size.x; depth++) {
-				sum += (*this)(depth, index.y) * other(index.x, depth);
-			}
-			result[index] = sum;
-		}
-
-		return result;
-	}
-
-	Int2 size() const {
+public:
+	Int2 size() {
 		return _size;
 	}
 
-	Range2 bounds() const {
-		return Range2(Int2::zero(), _size);
+	T& operator()(int i, int j) {
+		return _values[_size.y * i + j];
+	}
+	T const& operator()(int i, int j) const {
+		return _values[_size.y * i + j];
 	}
 
-	int rawIndex(Int2 const index) const {
-		return index.y * _size.x + index.x;
+	T& operator[](Int2 i) {
+		return (*this)(i.x, i.y);
+	}
+	T const& operator[](Int2 i) const {
+		return (*this)(i.x, i.y);
 	}
 
-	T sum() const {
-		return std::accumulate(_values.begin(), _values.end(), T());
+	Matrix operator+(Matrix const& other) {
+		Matrix result(_size);
+
+		for (uint i = 0; i < _values.size(); i++) {
+			result._values[i] = _values[i] + other._values[i];
+		}
+		return result;
 	}
 
-private:
-	std::vector<T> _values;
-	Int2 _size;
+	Matrix operator*(Matrix const& other) {
+		int depth = _size.y = other._size.x;
+
+		Matrix result(_size.x, other._size.y, 0);
+
+		for (int i = 0; i < result._size.x; i++) {
+			for (int j = 0; j < result._size.y; j++) {
+				for (int k = 0; k < depth; k++) {
+					result(i, j) += (*this)(i, k) * other(k, j);
+				}
+			}
+		}
+		return result;
+	}
+
+	static Matrix identity(int size) {
+		Matrix result(size, size, 0);
+		for (int i = 0; i < size; i++) {
+			result(i, i) = 1;
+		}
+		return result;
+	}
+
+	Matrix identity() {
+		return identity(_size.x);
+	}
+
+	template <typename IS>
+	friend IS& operator>>(IS& is, Matrix& matrix) {
+		for (auto& val: matrix._values)
+			is >> val;
+		return is;
+	}
+
+	template <typename OS>
+	friend OS& operator<<(OS& os, Matrix const& matrix) {
+		for (int i = 0; i < matrix._size.x; i++) {
+			for (int j = 0; j < matrix._size.y; j++) {
+				os << matrix(i, j) << ' ';
+			}
+			os << '\n';
+		}
+		return os;
+	}
 };
-
-template<typename CIN, typename T>
-CIN& operator>>(CIN& input, Matrix<T>& matrix) {
-	for (Int2 index: matrix.bounds())
-		input >> matrix[index];
-
-	return input;
-}
-
-template <typename T>
-std::ostream& operator<<(std::ostream& output, Matrix<T> const & matrix) {
-	for (int j = 0; j < matrix.size().y; j++) {
-		output << matrix(0, j);
-		for (int i = 1; i < matrix.size().x; i++)
-			output << ' ' << matrix(i, j);
-		output << '\n';
-	}
-	return output;
-}
 
 #include <cstdint>
 #include <istream>
@@ -526,8 +407,8 @@ class ModInt {
 public:
 	template <typename U>
 	constexpr ModInt(U val) noexcept {
-		if (val < 0) val += Policy::mod();
 		val %= Policy::mod();
+		if (val < 0) val += Policy::mod();
 		value = val;
 	}
 
@@ -542,6 +423,10 @@ private:
 public:
 	constexpr static ModInt verified(T val) noexcept {
 		return ModInt(val, raw{});
+	}
+
+	constexpr static ModInt invalid() noexcept {
+		return ModInt(std::numeric_limits<T>::max(), raw{});
 	}
 
 	constexpr T val() const noexcept {
@@ -626,6 +511,14 @@ public:
 		return value < other.value;
 	}
 
+	template <typename IS>
+	friend IS& operator>>(IS& is, ModInt& x) {
+		T v;
+		is >> v;
+		x = {v};
+		return is;
+	}
+
 	inline friend std::ostream& operator<<(std::ostream& os, ModInt const& val) {
 		os << val.value;
 		return os;
@@ -636,12 +529,16 @@ public:
 	}
 };
 
+template <uint16_t MOD>
+using sm16 = ModInt<uint16_t, uint32_t, StaticModPolicy<uint16_t, MOD>>;
+
 template <uint32_t MOD>
 using sm32 = ModInt<uint32_t, uint64_t, StaticModPolicy<uint32_t, MOD>>;
 
 template <uint64_t MOD>
 using sm64 = ModInt<uint64_t, uint64_t, StaticModPolicy<uint64_t, MOD>>;
 
+using sm16_1e4_7 = sm16<10'007>;
 using sm32_1e9_7 = sm32<1'000'000'007>;
 using sm64_1e9_7 = sm64<1'000'000'007>;
 
@@ -650,37 +547,36 @@ using dm32 = ModInt<uint32_t, uint64_t, DynamicModPolicy<uint32_t, tag>>;
 
 template <typename tag = void>
 using dm64 = ModInt<uint64_t, uint64_t, DynamicModPolicy<uint64_t, tag>>;
-#include <iostream>
+#include <cstdio>
 
 int main() {
-	uint t, n, d;
+	int t, n, d;
 	Fast::cin >> t >> n >> d;
 
-	std::vector<Matrix<sm32_1e9_7>> maps(t, Matrix<sm32_1e9_7>(n, n, 0));
+	auto total = Matrix<sm32_1e9_7>::identity(n);
+	auto remainder = Matrix<sm32_1e9_7>::identity(n);
 
-	for (uint i = 0; i < t; i ++) {
-		uint m;
+	for (int i = 0; i < t; i ++) {
+		Matrix<sm32_1e9_7> map(n, n, 0);
+		int m;
 		Fast::cin >> m;
-		for (uint _ = 0; _ < m; _ ++) {
-			uint a, b, c;
+		for (int _ = 0; _ < m; _ ++) {
+			int a, b, c;
 			Fast::cin >> a >> b >> c;
-			maps[i](b - 1, a - 1) = c;
+			map(a - 1, b - 1) = c;
+		}
+		total = total * map;
+		if (i < d % t) {
+			remainder = remainder * map;
 		}
 	}
-	
-	auto remainder = Matrix<sm32_1e9_7>::identity(n);
-	for (uint i = 0; i < d % t; i++)
-		remainder = remainder * maps[i];
 
-	auto total = remainder;
-	for (uint i = d % t; i < t; i++)
-		total = total * maps[i];
+	auto result = Math::power(total, d / t, total.identity()) * remainder;
 
-	auto result = Math::power(total, d / t, Matrix<sm32_1e9_7>::identity(n)) * remainder;
-
-	for (uint i = 0; i < n; i++) {
-		for (uint j = 0; j < n; j++)
-			std::cout << result(j, i) << ' ';
-		std::cout << '\n';
+	for (int i = 0; i < n; i++) {
+		for (int j = 0; j < n; j++) {
+			printf("%d ", result(i, j).val());
+		}
+		printf("\n");
 	}
 }

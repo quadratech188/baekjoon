@@ -13,11 +13,11 @@
 namespace Fast {
 	class istream {
 	private:
-		inline char getchar() {
-			static char buffer[FASTISTREAM_BUFFER_SIZE];
-			static char* ptr = buffer;
-			static char* end = buffer;
+		char buffer[FASTISTREAM_BUFFER_SIZE];
+		char* ptr = buffer;
+		char* end = buffer;
 
+		inline char getchar() {
 			if (ptr == end) {
 				ssize_t size = read(STDIN_FILENO, buffer, sizeof(buffer));
 				if (size <= 0) return EOF;
