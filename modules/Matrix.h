@@ -6,6 +6,8 @@
 template <typename T>
 class Matrix {
 public:
+	using value_type = T;
+
 	Matrix(int i, int j, T const& default_value = {}):
 		Matrix({i, j}, default_value) {}
 

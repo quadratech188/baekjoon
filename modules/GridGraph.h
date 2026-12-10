@@ -54,7 +54,7 @@ public:
 		};
 
 		return deltas | std::views::filter([this, parent](index_t delta) {
-				return this->data.bounds().contains(parent + delta);
+				return this->data.bounds_check(parent + delta);
 				}) | std::views::transform([this, parent](index_t delta) {
 				return child(*this, parent + delta);
 				});
